@@ -100,16 +100,26 @@ app/
 - **The launcher's list is `~/apps/fleet.yaml`** (`FLEET_FILE`), the same list the grok bot (llm-app)
   uses; contract in `~/apps/HUB.md`. `apps` report status, `links` are launcher-only. `ui` is
   `http://localhost:<port>` (rewritten per visitor by `lib/apps/viewer-url.ts`; the LAN address
-  changes, so never store it). **Private apps are never on the launcher**: login is on the internet.
+  changes, so never store it). **Private apps show only to an ADMIN on trusted or LAN ingress**
+  (`maySeePrivateApps`), never through the public address: login is on the internet.
+- **Unlisted apps**: running compose apps under `~/apps` with a web page that fleet.yaml doesn't mention
+  are shown to the same admins with a ready-made (private) entry (`unlisted.ts` pure, `discover.ts`
+  asks docker). Silence one with `ignore: [id]` in fleet.yaml. Discovery GETs each app's page, so
+  `NOT_AN_APP` must keep excluding decoy services: a probe there is logged as an attack.
+  Apps outside compose, or whose containers are stopped, aren't found this way.
 - Entries added in `/admin` still show, under "More", unless fleet.yaml covers the same host:port.
   They and `links` get a grey dot and are dimmed when they don't open (`probe.ts`: no answer, or 404/410).
 - Dots on apps that report come from the bot's `GET /v1/hub` (`status.ts`, needs `LLM_API_KEY`,
   60 s cache). Only the level is used, never item text: not every account is an admin.
 - **reach's own card**: `instrumentation.ts` → `schedule.ts` writes `~/apps/.hub/reach.json`
   (`HUB_DIR`) at start and every 30 min: disk/memory/GPU pressure, restarting or unhealthy
-  containers, launcher links that don't open (`card.ts`, pure and tested). Never token cost.
+  containers, launcher links that don't open, a count (never names) of unlisted apps (`card.ts`, pure and tested). Never token cost.
   `REACH_HUB_CARD=off` stops it. The Node-only import in `instrumentation.ts` must stay inside the
   `NEXT_RUNTIME === "nodejs"` check, or the edge build fails on `node:` modules.
+
+### Portfolio and Insights project list (`lib/projects/layout.ts`)
+- One project per folder in `~/apps`, except a folder that only groups projects (no manifest or `.git`
+  of its own, e.g. `Group/`): its projects are listed instead, slug `Group.LEDGER`, name `Group/LEDGER`.
 
 ### Console (admin)
 - Discovers docker-compose apps under `/home/regan/apps` (configurable via `APPS_BASE_PATH`)

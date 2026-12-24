@@ -16,6 +16,7 @@ export type CardInputs = {
   gpu: { available: boolean; usedVramMb?: number; totalVramMb?: number; temperatureC?: number } | null
   containers: { name: string; status: string }[] | null // null: docker couldn't be asked
   deadLinks: string[] // launcher entries (names) that don't open
+  unlistedCount?: number // running apps fleet.yaml doesn't mention
 }
 
 export const LIMITS = {
@@ -72,6 +73,16 @@ export function buildCard(input: CardInputs, now = new Date()): HubCard {
       title: `${n} launcher link${n === 1 ? " doesn't" : "s don't"} open: ${list([...input.deadLinks].sort())}`,
       severity: "info",
       link: `${LAUNCHER}admin`,
+    })
+  }
+
+  // A count, never names: nobody has said yet whether these apps are private.
+  if (input.unlistedCount) {
+    const n = input.unlistedCount
+    items.push({
+      title: `${n} running app${n === 1 ? " isn't" : "s aren't"} in fleet.yaml`,
+      severity: "info",
+      link: LAUNCHER,
     })
   }
 

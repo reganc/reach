@@ -5,11 +5,23 @@ import type { App, LauncherStatus } from "@/lib/types"
  * What the launcher shows: fleet.yaml's apps first, then entries an admin added
  * in reach that fleet.yaml doesn't already cover (matched by host and port, so
  * a stored `localhost:8010/dashboard` and fleet's trading app are one card).
+ *
+ * `hidden` are fleet.yaml's private apps: a stored entry for one of them is
+ * dropped too, or it would show a private app to everyone.
  */
-export function mergeLauncher(tiles: FleetTile[], stored: App[]): { fleet: App[]; more: App[] } {
-  const covered = new Set(tiles.map((t) => endpointOf(t.url)).filter(Boolean))
+export function mergeLauncher(
+  tiles: FleetTile[],
+  stored: App[],
+  hidden: FleetTile[] = [],
+): { fleet: App[]; more: App[] } {
+  const covered = new Set([...tiles, ...hidden].map((t) => endpointOf(t.url)).filter(Boolean))
+  const more = stored.filter((a) => !covered.has(endpointOf(a.url)))
+  return { fleet: tilesToApps(tiles), more }
+}
+
+export function tilesToApps(tiles: FleetTile[]): App[] {
   const epoch = new Date(0)
-  const fleet: App[] = tiles.map((t) => ({
+  return tiles.map((t) => ({
     id: `fleet:${t.id}`,
     name: t.title,
     url: t.url,
@@ -19,8 +31,6 @@ export function mergeLauncher(tiles: FleetTile[], stored: App[]): { fleet: App[]
     createdAt: epoch,
     updatedAt: epoch,
   }))
-  const more = stored.filter((a) => !covered.has(endpointOf(a.url)))
-  return { fleet, more }
 }
 
 /**

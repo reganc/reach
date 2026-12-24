@@ -3,15 +3,13 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { runCommand } from "@/lib/console/exec"
 import { APPS_BASE_PATH } from "@/lib/console/types"
+import { findProjectDirs, type ProjectDir } from "./layout"
 import type {
   DiscoveredProject,
   GitInfo,
   StackInfo,
   StackLanguage,
 } from "./types"
-
-// Top-level directories under ~/apps that are not projects.
-const SKIP_DIRS = new Set(["node_modules", "models"])
 
 const README_RE = /^readme(\.[a-z]+)?$/i
 const COMPOSE_RE = /^(docker-)?compose\..*\.(ya?ml)$|^(docker-)?compose\.(ya?ml)$/i
@@ -197,8 +195,7 @@ async function detectDescription(
   return null
 }
 
-async function scanOne(basePath: string, slug: string): Promise<DiscoveredProject> {
-  const dir = path.join(basePath, slug)
+async function scanOne({ slug, name, path: dir }: ProjectDir): Promise<DiscoveredProject> {
   const listing = await listDir(dir)
   const stack = detectStack(listing)
   const [git, detectedDescription, stat] = await Promise.all([
@@ -208,6 +205,7 @@ async function scanOne(basePath: string, slug: string): Promise<DiscoveredProjec
   ])
   return {
     slug,
+    name,
     path: dir,
     git,
     stack,
@@ -246,18 +244,8 @@ export async function scanProjects(
   const now = Date.now()
   if (!force && cache && now - cache.at < TTL_MS) return cache.projects
 
-  let entries: import("node:fs").Dirent[]
-  try {
-    entries = await fs.readdir(basePath, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const slugs = entries
-    .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .filter((name) => !name.startsWith(".") && !SKIP_DIRS.has(name))
-
-  const projects = await mapPool(slugs, 8, (slug) => scanOne(basePath, slug))
+  const dirs = await findProjectDirs(path.resolve(basePath))
+  const projects = await mapPool(dirs, 8, scanOne)
   projects.sort((a, b) => a.slug.localeCompare(b.slug))
   cache = { at: now, projects }
   return projects

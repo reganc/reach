@@ -1,7 +1,5 @@
-import path from "node:path"
 import { NextResponse } from "next/server"
 import { requireAdmin } from "@/lib/console/auth-guard"
-import { APPS_BASE_PATH } from "@/lib/console/types"
 import { invalidateInsightsCache } from "@/lib/insights/assemble"
 import { summarizeApp } from "@/lib/insights/summaries"
 import { scanProjects } from "@/lib/projects/scan"
@@ -23,13 +21,14 @@ export async function POST(req: Request) {
   }
   const slug = typeof body.slug === "string" ? body.slug.trim() : ""
   // Only slugs the scanner discovered are summarizable — this also prevents
-  // path traversal since the dir is rebuilt from the validated slug.
+  // path traversal since the dir comes from the scan, not the request.
   const projects = await scanProjects()
-  if (!projects.some((p) => p.slug === slug)) {
+  const project = projects.find((p) => p.slug === slug)
+  if (!project) {
     return NextResponse.json({ error: "Unknown project" }, { status: 404 })
   }
 
-  const result = await summarizeApp(slug, path.join(APPS_BASE_PATH, slug))
+  const result = await summarizeApp(slug, project.path)
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 502 })
   }
