@@ -107,6 +107,8 @@ export interface StackInfo {
 // What scan.ts produces per directory (discovered, never persisted).
 export interface DiscoveredProject {
   slug: string
+  /** Path under ~/apps, e.g. "Group/LEDGER"; the slug writes that "Group.LEDGER". */
+  name: string
   path: string
   git: GitInfo
   stack: StackInfo

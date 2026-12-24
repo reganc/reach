@@ -49,9 +49,9 @@ async function doAssemble(force: boolean): Promise<InsightsPayload> {
   const now = Date.now()
 
   const weeks = buildWeekAxis()
-  const [projects, runtime, summaries, records] = await Promise.all([
-    scanProjects(force),
-    readRuntimeBySlug(),
+  const projects = await scanProjects(force)
+  const [runtime, summaries, records] = await Promise.all([
+    readRuntimeBySlug(projects),
     getCachedSummaries(),
     prisma.project.findMany({ select: { slug: true, displayName: true } }),
   ])
@@ -67,7 +67,7 @@ async function doAssemble(force: boolean): Promise<InsightsPayload> {
     const cached = summaries.get(p.slug)
     return {
       slug: p.slug,
-      displayName: nameBySlug.get(p.slug) ?? p.slug,
+      displayName: nameBySlug.get(p.slug) ?? p.name,
       language: p.stack.language,
       detectedDescription: p.detectedDescription,
       summary: cached?.summary ?? null,

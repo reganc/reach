@@ -87,7 +87,7 @@ export async function listPortfolio(force = false): Promise<PortfolioProject[]> 
     })
     out.push({
       slug: d.slug,
-      displayName: rec?.displayName ?? d.slug,
+      displayName: rec?.displayName ?? d.name,
       path: d.path,
       stage,
       exists: true,

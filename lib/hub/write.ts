@@ -7,7 +7,8 @@ import { runCommand } from "@/lib/console/exec"
 import { getGpuStats, getSystemStats } from "@/lib/console/resources"
 import type { App } from "@/lib/types"
 import { buildCard, type CardInputs, type HubCard } from "./card"
-import { loadFleet } from "./fleet"
+import { findUnlisted } from "./discover"
+import { loadFleet, loadPrivateFleet } from "./fleet"
 import { mergeLauncher } from "./launcher"
 import { probeLinks } from "./probe"
 
@@ -29,31 +30,39 @@ async function containers(): Promise<CardInputs["containers"]> {
     .map(([name, status]) => ({ name: name.trim(), status: status.trim() }))
 }
 
-async function deadLinks(): Promise<string[]> {
-  const [tiles, stored] = await Promise.all([
+async function launcherChecks(): Promise<{ dead: string[]; unlisted: number }> {
+  const [tiles, hidden, stored] = await Promise.all([
     loadFleet(),
+    loadPrivateFleet(),
     prisma.app.findMany({ orderBy: { createdAt: "asc" } }) as Promise<App[]>,
   ])
-  const { fleet, more } = mergeLauncher(tiles, stored)
+  const { fleet, more } = mergeLauncher(tiles, stored, hidden)
   const reports = new Set(tiles.filter((t) => t.reports).map((t) => `fleet:${t.id}`))
   const checked = [...fleet.filter((a) => !reports.has(a.id)), ...more]
-  const alive = await probeLinks(checked.map((a) => a.url))
-  return checked.filter((a) => alive.get(a.url) === false).map((a) => a.name)
+  const [alive, unlisted] = await Promise.all([
+    probeLinks(checked.map((a) => a.url)),
+    findUnlisted([...tiles, ...hidden, ...stored].map((a) => a.url)),
+  ])
+  return {
+    dead: checked.filter((a) => alive.get(a.url) === false).map((a) => a.name),
+    unlisted: unlisted.length,
+  }
 }
 
 export async function gatherCard(): Promise<HubCard> {
-  const [system, gpu, list, dead] = await Promise.all([
+  const [system, gpu, list, links] = await Promise.all([
     getSystemStats().catch(() => null),
     getGpuStats().catch(() => null),
     containers().catch(() => null),
-    deadLinks().catch(() => []),
+    launcherChecks().catch(() => ({ dead: [], unlisted: 0 })),
   ])
   return buildCard({
     diskPercent: system && system.diskTotal > 0 ? system.diskPercent : null,
     memoryPercent: system && system.memoryTotal > 0 ? system.memoryPercent : null,
     gpu,
     containers: list,
-    deadLinks: dead,
+    deadLinks: links.dead,
+    unlistedCount: links.unlisted,
   })
 }
 

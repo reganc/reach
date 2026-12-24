@@ -1,7 +1,6 @@
 import "server-only"
-import path from "node:path"
 import { runCommand } from "@/lib/console/exec"
-import { APPS_BASE_PATH } from "@/lib/console/types"
+import { owningProject } from "@/lib/projects/layout"
 import type { RuntimeInfo } from "./types"
 
 const EMPTY: RuntimeInfo = {
@@ -16,12 +15,12 @@ function isRealTimestamp(iso: string): boolean {
 }
 
 /**
- * Maps every compose-managed container to the top-level ~/apps directory its
- * project lives in (via the compose working_dir label) and aggregates the most
+ * Maps every compose-managed container to the ~/apps project its folder belongs
+ * to (via the compose working_dir label) and aggregates the most
  * recent start time + running counts per slug.
  */
 export async function readRuntimeBySlug(
-  basePath = APPS_BASE_PATH,
+  projects: readonly { slug: string; path: string }[],
 ): Promise<Map<string, RuntimeInfo>> {
   const out = new Map<string, RuntimeInfo>()
   const ids = await runCommand("docker", ["ps", "-aq"], { timeoutMs: 10_000 })
@@ -43,14 +42,11 @@ export async function readRuntimeBySlug(
   // `inspect`, docker exits 1 but still prints full lines for the survivors.
   // Discarding stdout here would wipe runtime data for every app.
 
-  const base = path.resolve(basePath)
   for (const line of inspect.stdout.split("\n")) {
     if (!line.trim()) continue
     const [workingDir, startedAt, running] = line.split("\x1f")
     if (!workingDir) continue // not compose-managed
-    const resolved = path.resolve(workingDir)
-    if (!resolved.startsWith(base + path.sep)) continue
-    const slug = resolved.slice(base.length + 1).split(path.sep)[0]
+    const slug = owningProject(workingDir, projects)
     if (!slug) continue
 
     const prev = out.get(slug) ?? EMPTY

@@ -9,8 +9,9 @@ import yaml from "js-yaml"
  * database, so the launcher and the bot never disagree about what exists.
  *
  * `apps` are the ones that report status; `links` are launcher-only. Private
- * apps (tax, money, health) are never put on the launcher: reach's login page
- * is on the public internet.
+ * apps (tax, money, health) come from separate functions, so nothing gets them
+ * by accident: reach's login page is on the public internet, and only an admin
+ * on trusted or LAN ingress may see them (app/(dashboard)/page.tsx).
  */
 export const FLEET_FILE = process.env.FLEET_FILE ?? path.join(os.homedir(), "apps", "fleet.yaml")
 
@@ -46,12 +47,12 @@ function initials(title: string): string {
   return (words.length > 1 ? words.map((w) => w[0]).join("") : title).slice(0, 2).toUpperCase()
 }
 
-function tile(entry: unknown, reports: boolean): FleetTile | null {
+function tile(entry: unknown, reports: boolean, wantPrivate: boolean): FleetTile | null {
   if (!entry || typeof entry !== "object") return null
   const e = entry as Record<string, unknown>
   const id = typeof e.id === "string" && ID.test(e.id) ? e.id : null
   const url = webUrl(e.ui)
-  if (!id || !url || e.privacy === "private") return null
+  if (!id || !url || (e.privacy === "private") !== wantPrivate) return null
   const title = text(e.title, 40) ?? id
   return {
     id,
@@ -64,32 +65,42 @@ function tile(entry: unknown, reports: boolean): FleetTile | null {
   }
 }
 
-/** Tiles from fleet.yaml's text. Entries without a valid id or ui, and private apps, are left out. */
-export function parseFleet(source: string): FleetTile[] {
-  let doc: unknown
+function readDoc(source: string): Record<string, unknown> {
   try {
-    doc = yaml.load(source)
+    const doc = yaml.load(source)
+    return doc && typeof doc === "object" ? (doc as Record<string, unknown>) : {}
   } catch {
-    return []
+    return {}
   }
-  if (!doc || typeof doc !== "object") return []
-  const d = doc as Record<string, unknown>
-  const list = (v: unknown) => (Array.isArray(v) ? v : [])
+}
+
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+function parseTiles(source: string, wantPrivate: boolean): FleetTile[] {
+  const d = readDoc(source)
   const tiles = [
-    ...list(d.apps).map((e) => tile(e, true)),
-    ...list(d.links).map((e) => tile(e, false)),
+    ...list(d.apps).map((e) => tile(e, true, wantPrivate)),
+    ...list(d.links).map((e) => tile(e, false, wantPrivate)),
   ].filter((t): t is FleetTile => t !== null)
   const seen = new Set<string>()
   return tiles.filter((t) => !seen.has(t.id) && seen.add(t.id))
 }
 
-export async function loadFleet(file = FLEET_FILE): Promise<FleetTile[]> {
-  try {
-    return parseFleet(await fs.readFile(file, "utf8"))
-  } catch {
-    return []
-  }
-}
+/** Tiles from fleet.yaml's text. Entries without a valid id or ui, and private apps, are left out. */
+export const parseFleet = (source: string): FleetTile[] => parseTiles(source, false)
+
+/** Only the private ones. See the note at the top before showing these to anyone. */
+export const parsePrivateFleet = (source: string): FleetTile[] => parseTiles(source, true)
+
+/** `ignore: [id, …]`: apps the "not in fleet.yaml" check should stop mentioning. */
+export const parseIgnored = (source: string): string[] =>
+  list(readDoc(source).ignore).filter((v): v is string => typeof v === "string")
+
+const readFleet = (file: string): Promise<string> => fs.readFile(file, "utf8").catch(() => "")
+
+export const loadFleet = async (file = FLEET_FILE) => parseFleet(await readFleet(file))
+export const loadPrivateFleet = async (file = FLEET_FILE) => parsePrivateFleet(await readFleet(file))
+export const loadIgnored = async (file = FLEET_FILE) => parseIgnored(await readFleet(file))
 
 /** host:port of a URL, used to match launcher entries that point at the same app. */
 export function endpointOf(url: string): string | null {
